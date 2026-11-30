@@ -135,13 +135,13 @@ struct Flow: View {
                                     .frame(height: 24).offset(y: -24)
                             }
                     }
-            }.foregroundStyle(.white).aspectRatio(featured ? 1.32 : 1.08, contentMode: .fit)
+            }.foregroundStyle(.white).aspectRatio(featured ? 1.48 : 1.24, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: featured ? 26 : 18))
         }.buttonStyle(.plain)
     }
     var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 card(.today, featured: true)
                 HStack { card(.lunch); card(.tokyo) }
                 Text("其他照片").font(.title2.bold()).padding(.top, 6)
@@ -268,14 +268,14 @@ struct Flow: View {
             VStack(alignment: .leading) {
                 Text("已挑出 \(selected.count) 张").font(.largeTitle.bold())
                 Text("\(moment.date) · \(moment.title)").foregroundStyle(.secondary)
-            }.listRowSeparator(.hidden)
+            }.listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16)).listRowSeparator(.hidden)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 4) {
                     ForEach(selected.sorted(), id: \.self) { id in
                         photo(id).containerRelativeFrame(.horizontal, count: 2, spacing: 4).clipShape(.rect(cornerRadius: 14))
                     }
                 }
-            }.frame(height: 220).listRowSeparator(.hidden)
+            }.frame(height: 205).listRowSeparator(.hidden)
             HStack {
                 ShareLink(items: selected.sorted().map { Image(assetName(photo($0).asset, photo($0).index)) }, preview: { SharePreview("挑出的照片", image: $0) }) {
                     Label("分享", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity,minHeight: 44)
@@ -308,7 +308,8 @@ struct Flow: View {
                         }
                     }
                     if choice == i { Image(systemName: "checkmark").foregroundStyle(.blue) }
-                }.listRowSeparator(.hidden, edges: .top)
+                }.listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+                    .listRowSeparator(.hidden, edges: .top)
                     .listRowSeparator(i < 2 ? .visible : .hidden, edges: .bottom)
             }
         }.listStyle(.plain).navigationBarTitleDisplayMode(.inline)

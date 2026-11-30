@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum Moment: Int, CaseIterable {
     case today, lunch, tokyo
@@ -49,7 +48,7 @@ struct Shot: View {
     }
 }
 
-@main struct MomentsApp: App {
+@main struct KeepersApp: App {
     var body: some Scene { WindowGroup { Flow().preferredColorScheme(.dark).tint(.blue) } }
 }
 
@@ -68,7 +67,7 @@ struct Flow: View {
     @State private var search = ""
     init() {
         let args = ProcessInfo.processInfo.arguments
-        _path = State(initialValue: args.contains("-result") ? [.result] : args.contains("-picking") ? [.picking] : [])
+        _path = State(initialValue: args.contains("-result") ? [.picking, .result] : args.contains("-picking") ? [.picking] : [])
     }
     var body: some View {
         NavigationStack(path: $path) {
@@ -112,7 +111,6 @@ struct Flow: View {
                         if featured { Shot(asset: "sunset").frame(width: box.size.width * 0.38) }
                     }
                 }
-                LinearGradient(colors: [.clear,.black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.date).font(.footnote)
@@ -125,9 +123,18 @@ struct Flow: View {
                     }
                     if featured {
                         Spacer()
-                        Text("开始挑").font(.headline).padding(.horizontal, 14).frame(minHeight: 44).background(.blue, in: Capsule())
+                        Text("开始挑").font(.headline).padding(.horizontal, 14).frame(minHeight: 44).background { Capsule().fill(.blue).brightness(-0.22) }
                     }
                 }.padding(featured ? 16 : 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        // Keep the entire caption on the dark portion, including at larger text sizes.
+                        Color.black.opacity(0.86)
+                            .overlay(alignment: .top) {
+                                LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 24).offset(y: -24)
+                            }
+                    }
             }.foregroundStyle(.white).aspectRatio(featured ? 1.32 : 1.08, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: featured ? 26 : 18))
         }.buttonStyle(.plain)
@@ -149,65 +156,46 @@ struct Flow: View {
                     }
                 }
                 Divider()
-                Label("可释放约 14.6 GB", systemImage: "internaldrive")
+                Button { notice = "示例照片预计可释放约 14.6 GB。" } label: {
+                    HStack {
+                        Label("可释放约 14.6 GB", systemImage: "internaldrive")
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }.padding(.horizontal)
-        }.navigationTitle("最近").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Text("最近").font(.largeTitle.bold()) }.sharedBackgroundVisibility(.hidden) }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) {
+        }.navigationTitle("最近")
+        .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $search, prompt: "搜索照片里的文字")
+        .onSubmit(of: .search) { notice = "示例照片没有已识别的文字。" }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("设置", systemImage: "gearshape") { notice = "第一阶段使用本地示例照片。" }
-            } }
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                    TextField("搜索照片里的文字", text: $search)
-                        .onSubmit { notice = "示例照片没有已识别的文字。" }
-                }.padding(.horizontal).frame(minHeight: 48).glassEffect().padding(.horizontal)
             }
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        }
     }
     var asset: String { moment.asset(group) }
     var activeID: Int { moment.offset(group) + current }
+    func assessment(_ index: Int) -> String {
+        switch index {
+        case 2: return "AI 推荐"
+        case 1: return "轻微模糊"
+        case 3: return asset == "gym" ? "闭眼" : "水平歪斜"
+        default: return ["构图偏紧", "曝光不足", "主体偏离中心"][index % 3]
+        }
+    }
+    var recommendation: String {
+        switch asset {
+        case "gym": "表情自然，最清晰"
+        case "sunset": "远岸清晰，水平端正"
+        default: "细节清晰，构图完整"
+        }
+    }
     var picking: some View {
-        GeometryReader { box in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Image(assetName(asset, current)).resizable().scaledToFit().blur(radius: current == 1 ? 2 : 0)
-                        .frame(maxWidth: .infinity).frame(height: box.size.height * 0.43)
-                    Label("AI 推荐 03 · " + (asset == "gym" ? "表情自然，最清晰" : asset == "sunset" ? "远岸清晰，水平端正" : "细节清晰，构图完整"), systemImage: "sparkles").font(.footnote)
-                    DisclosureGroup(isExpanded: $expanded) {
-                        HStack(alignment: .top) {
-                            ForEach(1...3, id: \.self) { i in
-                                Button { current = i } label: {
-                                    VStack {
-                                        Color.clear.aspectRatio(1.15, contentMode: .fit)
-                                            .overlay {
-                                                GeometryReader { box in
-                                                    Image(assetName(asset, i)).resizable().scaledToFill()
-                                                        .frame(width: box.size.width, height: box.size.height, alignment: .top)
-                                                        .scaleEffect(asset == "gym" ? 2.15 : 1.55, anchor: asset == "gym" ? UnitPoint(x: 0.48, y: 0.06) : .center)
-                                                        .blur(radius: i == 1 ? 1 : 0)
-                                                }
-                                            }.clipShape(.rect(cornerRadius: 8))
-                                        Text(["02 · 轻微模糊","03 · AI 推荐",asset == "gym" ? "04 · 闭眼" : "04 · 水平歪斜"][i-1]).font(.caption)
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    } label: { Text(asset == "gym" ? "脸部对比" : "细节对比").font(.headline).frame(minHeight: 44) }
-                    ScrollView(.horizontal) {
-                        HStack {
-                            ForEach(0..<moment.counts[group], id: \.self) { i in
-                                Button { current = i } label: {
-                                    Shot(asset: asset, index: i).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 7))
-                                        .overlay(alignment: .topLeading) { if i == 2 { Image(systemName: "sparkles").background(.black.opacity(0.6)) } }
-                                        .overlay(alignment: .bottomTrailing) { if selected.contains(moment.offset(group) + i) { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,.blue) } }
-                                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(current == i ? Color.blue : .clear, lineWidth: 2) }
-                                }.buttonStyle(.plain).accessibilityLabel("照片 \(i+1)")
-                            }
-                        }
-                    }.id(group)
-                    Text("本组已选 \((0..<moment.counts[group]).filter { selected.contains(moment.offset(group) + $0) }.count) 张").font(.footnote).frame(maxWidth: .infinity)
-                }.padding(.horizontal)
-            }
+        ViewThatFits(in: .vertical) {
+            pickingContent
+            ScrollView { pickingContent }
         }.navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) {
             VStack {
@@ -227,6 +215,49 @@ struct Flow: View {
             }.padding(.horizontal)
         }
     }
+    var pickingContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Color.clear.frame(minHeight: 100, idealHeight: 100, maxHeight: .infinity)
+                .overlay {
+                    Image(assetName(asset, current)).resizable().scaledToFit()
+                        .blur(radius: current == 1 ? 2 : 0)
+                }
+            Label(current == 2 ? "AI 推荐 · " + recommendation : assessment(current), systemImage: current == 2 ? "sparkles" : "exclamationmark.circle").font(.footnote)
+            DisclosureGroup(isExpanded: $expanded) {
+                HStack(alignment: .top) {
+                    ForEach(1...3, id: \.self) { i in
+                        Button { current = i } label: {
+                            VStack {
+                                Color.clear.aspectRatio(1.15, contentMode: .fit)
+                                    .overlay {
+                                        GeometryReader { box in
+                                            Image(assetName(asset, i)).resizable().scaledToFill()
+                                                .frame(width: box.size.width, height: box.size.height, alignment: .top)
+                                                .scaleEffect(asset == "gym" ? 2.15 : 1.55, anchor: asset == "gym" ? UnitPoint(x: 0.48, y: 0.06) : .center)
+                                                .blur(radius: i == 1 ? 1 : 0)
+                                        }
+                                    }.clipShape(.rect(cornerRadius: 8))
+                                Text(assessment(i)).font(.caption)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }
+            } label: { Text(asset == "gym" ? "脸部对比" : "细节对比").font(.headline).frame(minHeight: 44) }
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(0..<moment.counts[group], id: \.self) { i in
+                        Button { current = i } label: {
+                            Shot(asset: asset, index: i).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 7))
+                                .overlay(alignment: .topLeading) { if i == 2 { Image(systemName: "sparkles").background(.black.opacity(0.6)) } }
+                                .overlay(alignment: .bottomTrailing) { if selected.contains(moment.offset(group) + i) { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,.blue) } }
+                                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(current == i ? Color.blue : .clear, lineWidth: 2) }
+                        }.buttonStyle(.plain).accessibilityLabel("照片 \(i+1)")
+                    }
+                }
+            }.fixedSize(horizontal: false, vertical: true).id(group)
+            Text("本组已选 \((0..<moment.counts[group]).filter { selected.contains(moment.offset(group) + $0) }.count) 张").font(.footnote).frame(maxWidth: .infinity)
+        }.padding(.horizontal)
+    }
     func photo(_ id: Int) -> Shot {
         let g = moment.group(for: id)
         return Shot(asset: moment.asset(g), index: id - moment.offset(g))
@@ -237,14 +268,14 @@ struct Flow: View {
             VStack(alignment: .leading) {
                 Text("已挑出 \(selected.count) 张").font(.largeTitle.bold())
                 Text("\(moment.date) · \(moment.title)").foregroundStyle(.secondary)
-            }
+            }.listRowSeparator(.hidden)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 4) {
                     ForEach(selected.sorted(), id: \.self) { id in
                         photo(id).containerRelativeFrame(.horizontal, count: 2, spacing: 4).clipShape(.rect(cornerRadius: 14))
                     }
                 }
-            }.frame(height: 220)
+            }.frame(height: 220).listRowSeparator(.hidden)
             HStack {
                 ShareLink(items: selected.sorted().map { Image(assetName(photo($0).asset, photo($0).index)) }, preview: { SharePreview("挑出的照片", image: $0) }) {
                     Label("分享", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity,minHeight: 44)
@@ -252,12 +283,12 @@ struct Flow: View {
                 Button { notice = "已模拟存入相簿。" } label: {
                     Label("存入相簿", systemImage: "rectangle.stack").frame(maxWidth: .infinity,minHeight: 44)
                 }.buttonStyle(.glass)
-            }.disabled(selected.isEmpty)
+            }.disabled(selected.isEmpty).listRowSeparator(.hidden)
             HStack {
                 Text("剩下的 \(remaining.count) 张").font(.title2.bold())
                 Spacer()
                 Button("查看 ›") { remainingSheet = true }.frame(minHeight: 44)
-            }
+            }.listRowSeparator(.hidden)
             ForEach(0..<3) { i in
                 HStack {
                     Button { choice = i } label: {
@@ -270,14 +301,17 @@ struct Flow: View {
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     if i == 1 {
-                        Menu(album + " ﹀") {
+                        Menu {
                             ForEach(["归档","稍后整理","备选"], id: \.self) { name in Button(name) { album = name; choice = 1 } }
-                        }.frame(minHeight: 44)
+                        } label: {
+                            HStack { Text(album); Image(systemName: "chevron.down").font(.footnote) }.frame(minHeight: 44)
+                        }
                     }
                     if choice == i { Image(systemName: "checkmark").foregroundStyle(.blue) }
-                }
+                }.listRowSeparator(.hidden, edges: .top)
+                    .listRowSeparator(i < 2 ? .visible : .hidden, edges: .bottom)
             }
-        }.listStyle(.plain).navigationBarBackButtonHidden().navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
                 Button { path.removeAll() } label: { Text("完成").frame(maxWidth: .infinity,minHeight: 44) }.buttonStyle(.glassProminent).padding(.horizontal)
             }

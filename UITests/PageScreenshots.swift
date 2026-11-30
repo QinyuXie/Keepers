@@ -1,0 +1,32 @@
+import XCTest
+
+final class PageScreenshots: XCTestCase {
+    func testPages() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        func launch(_ page: String) {
+            app.launchArguments = ["-" + page, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        }
+        func capture(_ page: String, when control: XCUIElement) {
+            let ready = NSPredicate(format: "exists == true AND hittable == true")
+            let expectation = XCTNSPredicateExpectation(predicate: ready, object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 30), .completed)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = page
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        launch("home")
+        capture("home", when: app.searchFields.firstMatch)
+        launch("picking")
+        capture("picking", when: app.buttons["下一组 ›"])
+        app.buttons["照片 2"].tap()
+        XCTAssertTrue(app.staticTexts["轻微模糊"].firstMatch.exists)
+        launch("result")
+        capture("result", when: app.buttons["完成"])
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["下一组 ›"].waitForExistence(timeout: 10))
+    }
+}

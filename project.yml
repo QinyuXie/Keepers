@@ -1,21 +1,33 @@
-name: Moments
+name: Keepers
 options:
   deploymentTarget:
     iOS: "26.0"
 targets:
-  Moments:
+  Keepers:
     type: application
     platform: iOS
     sources: [App]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: local.moments.demo
+        PRODUCT_BUNDLE_IDENTIFIER: com.qinyuxie.keepers
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
+  KeepersUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Keepers
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qinyuxie.keepers.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
-  Moments:
+  Keepers:
     build:
       targets:
-        Moments: all
+        Keepers: all
+    test:
+      targets: [KeepersUITests]

@@ -1,5 +1,8 @@
 name: iOS build and screenshots
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
 
 jobs:
   simulator:
@@ -20,25 +23,33 @@ jobs:
           print(phones[0]["udid"])')
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Build
-        run: xcodebuild -project Moments.xcodeproj -scheme Moments -configuration Debug -destination "id=$SIMULATOR" -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
+        run: xcodebuild -project Keepers.xcodeproj -scheme Keepers -configuration Debug -destination "id=$SIMULATOR" -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
       - name: Launch and capture pages
         run: |
           set -euo pipefail
           xcrun simctl boot "$SIMULATOR"
           xcrun simctl bootstatus "$SIMULATOR" -b
           xcrun simctl status_bar "$SIMULATOR" override --time 9:41
-          xcrun simctl install "$SIMULATOR" build/Build/Products/Debug-iphonesimulator/Moments.app
-          # Wait out first-boot setup banners before capturing the navigation bar.
-          xcrun simctl launch "$SIMULATOR" local.moments.demo -home
-          sleep 60
-          xcrun simctl terminate "$SIMULATOR" local.moments.demo
+          xcrun simctl install "$SIMULATOR" build/Build/Products/Debug-iphonesimulator/Keepers.app
+          xcodebuild test -project Keepers.xcodeproj -scheme Keepers -configuration Debug \
+            -destination "id=$SIMULATOR" -derivedDataPath build -parallel-testing-enabled NO \
+            -resultBundlePath Screens.xcresult CODE_SIGNING_ALLOWED=NO
+          xcrun xcresulttool export attachments --path Screens.xcresult --output-path captures
           mkdir screenshots
-          for page in home picking result; do
-            xcrun simctl launch "$SIMULATOR" local.moments.demo "-$page" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-            sleep 4
-            xcrun simctl io "$SIMULATOR" screenshot "screenshots/$page.png"
-            xcrun simctl terminate "$SIMULATOR" local.moments.demo
-          done
+          python3 - <<'PYTHON'
+          import json
+          import shutil
+          from pathlib import Path
+
+          captures = Path("captures")
+          manifest = json.loads((captures / "manifest.json").read_text())
+          for page in ("home", "picking", "result"):
+              matches = [item for test in manifest for item in test["attachments"]
+                         if item["suggestedHumanReadableName"].startswith(page)]
+              if len(matches) != 1:
+                  raise ValueError(f"Expected one screenshot for {page}, found {matches}")
+              shutil.copyfile(captures / matches[0]["exportedFileName"], f"screenshots/{page}.png")
+          PYTHON
       - uses: actions/upload-artifact@v4
         with:
           name: iphone-screenshots

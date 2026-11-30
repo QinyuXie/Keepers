@@ -1,0 +1,21 @@
+name: Moments
+options:
+  deploymentTarget:
+    iOS: "26.0"
+targets:
+  Moments:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.moments.demo
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+schemes:
+  Moments:
+    build:
+      targets:
+        Moments: all

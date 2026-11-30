@@ -1,0 +1,42 @@
+name: iOS build and screenshots
+on: [push, pull_request]
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Choose an iPhone with iOS 26
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [d for runtime, group in devices.items() if ".iOS-26-" in runtime for d in group if d["name"].startswith("iPhone")]
+          phones.sort(key=lambda d: d["name"] != "iPhone 17 Pro")
+          print(phones[0]["udid"])')
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+      - name: Build
+        run: xcodebuild -project Moments.xcodeproj -scheme Moments -configuration Debug -destination "id=$SIMULATOR" -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
+      - name: Launch and capture pages
+        run: |
+          set -euo pipefail
+          xcrun simctl boot "$SIMULATOR"
+          xcrun simctl bootstatus "$SIMULATOR" -b
+          xcrun simctl status_bar "$SIMULATOR" override --time 9:41
+          xcrun simctl install "$SIMULATOR" build/Build/Products/Debug-iphonesimulator/Moments.app
+          mkdir screenshots
+          for page in home picking result; do
+            xcrun simctl launch "$SIMULATOR" local.moments.demo "-$page" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+            sleep 4
+            xcrun simctl io "$SIMULATOR" screenshot "screenshots/$page.png"
+            xcrun simctl terminate "$SIMULATOR" local.moments.demo
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error

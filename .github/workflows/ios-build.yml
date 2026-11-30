@@ -28,6 +28,10 @@ jobs:
           xcrun simctl bootstatus "$SIMULATOR" -b
           xcrun simctl status_bar "$SIMULATOR" override --time 9:41
           xcrun simctl install "$SIMULATOR" build/Build/Products/Debug-iphonesimulator/Moments.app
+          # Wait out first-boot setup banners before capturing the navigation bar.
+          xcrun simctl launch "$SIMULATOR" local.moments.demo -home
+          sleep 60
+          xcrun simctl terminate "$SIMULATOR" local.moments.demo
           mkdir screenshots
           for page in home picking result; do
             xcrun simctl launch "$SIMULATOR" local.moments.demo "-$page" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN

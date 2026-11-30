@@ -151,7 +151,8 @@ struct Flow: View {
                 Divider()
                 Label("可释放约 14.6 GB", systemImage: "internaldrive")
             }.padding(.horizontal)
-        }.navigationTitle("最近")
+        }.navigationTitle("最近").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Text("最近").font(.largeTitle.bold()) }.sharedBackgroundVisibility(.hidden) }
             .toolbar { ToolbarItem(placement: .topBarTrailing) {
                 Button("设置", systemImage: "gearshape") { notice = "第一阶段使用本地示例照片。" }
             } }
@@ -177,7 +178,15 @@ struct Flow: View {
                             ForEach(1...3, id: \.self) { i in
                                 Button { current = i } label: {
                                     VStack {
-                                        Shot(asset: asset, index: i).scaleEffect(1.55).aspectRatio(1.2, contentMode: .fit).clipped().clipShape(.rect(cornerRadius: 8))
+                                        Color.clear.aspectRatio(1.15, contentMode: .fit)
+                                            .overlay {
+                                                GeometryReader { box in
+                                                    Image(assetName(asset, i)).resizable().scaledToFill()
+                                                        .frame(width: box.size.width, height: box.size.height, alignment: .top)
+                                                        .scaleEffect(asset == "gym" ? 2.15 : 1.55, anchor: asset == "gym" ? UnitPoint(x: 0.48, y: 0.06) : .center)
+                                                        .blur(radius: i == 1 ? 1 : 0)
+                                                }
+                                            }.clipShape(.rect(cornerRadius: 8))
                                         Text(["02 · 轻微模糊","03 · AI 推荐",asset == "gym" ? "04 · 闭眼" : "04 · 水平歪斜"][i-1]).font(.caption)
                                     }
                                 }.buttonStyle(.plain)

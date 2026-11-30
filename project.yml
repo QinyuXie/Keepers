@@ -1,0 +1,35 @@
+name: Keepers
+options:
+  deploymentTarget:
+    iOS: "26.0"
+targets:
+  Keepers:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qinyuxie.keepers
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+  KeepersUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Keepers
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qinyuxie.keepers.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Keepers:
+    build:
+      targets:
+        Keepers: all
+    test:
+      targets: [KeepersUITests]

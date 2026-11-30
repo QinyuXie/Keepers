@@ -55,3 +55,11 @@ jobs:
           name: iphone-screenshots
           path: screenshots/*.png
           if-no-files-found: error
+
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test KeepersCore
+        working-directory: Packages/KeepersCore
+        run: swift test

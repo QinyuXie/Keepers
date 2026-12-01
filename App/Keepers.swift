@@ -1,28 +1,15 @@
 import SwiftUI
 import KeepersCore
 
-enum MomentRoute: Int {
+enum MomentRoute {
     case today, lunch, tokyo
-    var title: String { ["健身后和日落", "午饭", "东京旅行"][rawValue] }
-    var date: String { ["今天", "昨天", "11月3日–9日"][rawValue] }
-    var counts: [Int] {
+
+    var coverAsset: String {
         switch self {
-        case .today: [8, 28]
-        case .lunch: [11]
-        case .tokyo: Array(repeating: 24, count: 14) + Array(repeating: 23, count: 22)
-        }
-    }
-    var total: Int { counts.reduce(0,+) }
-    func asset(_ group: Int) -> String {
-        switch self {
-        case .today: group == 0 ? "gym" : "sunset"
+        case .today: "gym"
         case .lunch: "lunch"
         case .tokyo: "tokyo"
         }
-    }
-    func offset(_ group: Int) -> Int { counts.prefix(group).reduce(0,+) }
-    func group(for id: Int) -> Int {
-        counts.indices.first { id < offset($0 + 1) } ?? 0
     }
 }
 
@@ -78,9 +65,8 @@ struct Shot: View {
     }
 }
 
-enum Page: Hashable { case picking(Moment), result }
+enum Page: Hashable { case picking(Moment), result(Moment) }
 struct Flow: View {
-    @State private var moment = MomentRoute.today
     @State private var path: [Page] = []
     @State private var group = 0
     @State private var current = 2
@@ -105,7 +91,7 @@ struct Flow: View {
         NavigationStack(path: $path) {
             home.navigationDestination(for: Page.self) { page in
                 switch page { case .picking(let item): picking(item)
-                case .result: result }
+                case .result(let item): result(item) }
             }
         }
         .task {
@@ -114,27 +100,15 @@ struct Flow: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-picking") || args.contains("-result"),
                let item = loaded.first(where: { $0.id.rawValue == "workout-sunset" }) {
-                open(item, route: .today, showResult: args.contains("-result"))
+                open(item, showResult: args.contains("-result"))
             }
         }
         .alert("演示模式", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好") { notice = nil }
         } message: { Text(notice ?? "") }
-        .sheet(isPresented: $remainingSheet) {
-            NavigationStack {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92))]) {
-                        ForEach(remaining, id: \.self) { id in
-                            photo(id).aspectRatio(1, contentMode: .fit).accessibilityLabel("照片 \(id + 1)")
-                        }
-                    }.padding()
-                }.navigationTitle("剩下的 \(remaining.count) 张")
-                    .toolbar { Button("完成") { remainingSheet = false } }
-            }
-        }
+
     }
-    func open(_ item: Moment, route: MomentRoute, showResult: Bool = false) {
-        moment = route
+    func open(_ item: Moment, showResult: Bool = false) {
         group = item.id.rawValue == "tokyo" ? min(12, item.groupCount - 1) : 0
         var offset = 0
         var picks = Set<Int>()
@@ -147,7 +121,7 @@ struct Flow: View {
         choice = 0
         album = "归档"
         expanded = true
-        path = showResult ? [.picking(item), .result] : [.picking(item)]
+        path = showResult ? [.picking(item), .result(item)] : [.picking(item)]
     }
     @ViewBuilder
     func card(route: MomentRoute, id: String, featured: Bool = false) -> some View {
@@ -160,11 +134,11 @@ struct Flow: View {
     func momentCard(_ item: Moment, route: MomentRoute, featured: Bool) -> some View {
         let pending = item.groups.filter { $0.photos.count > 1 }.count
         let pickedGroups = 12 // 东京的已挑组数是临时值，等待挑片进度模型。
-        return Button { open(item, route: route) } label: {
+        return Button { open(item) } label: {
             ZStack(alignment: .bottomLeading) {
                 GeometryReader { box in
                     HStack(spacing: 2) {
-                        Shot(asset: route.asset(0))
+                        Shot(asset: route.coverAsset)
                         if featured { Shot(asset: "sunset").frame(width: box.size.width * 0.38) }
                     }
                 }
@@ -273,7 +247,7 @@ struct Flow: View {
                     Label(selected.contains(activeID) ? "已选中" : "选中", systemImage: selected.contains(activeID) ? "checkmark.circle" : "circle").frame(maxWidth: .infinity,minHeight: 44)
                 }.buttonStyle(.glass)
                 Button {
-                    if lastGroup { path.append(.result) }
+                    if lastGroup { path.append(.result(item)) }
                     else {
                         group += 1
                         current = min(2, item.groups[group].photos.count - 1)
@@ -327,32 +301,50 @@ struct Flow: View {
             Text("本组已选 \(photos.indices.filter { selected.contains(offset + $0) }.count) 张").font(.footnote).frame(maxWidth: .infinity)
         }.padding(.horizontal)
     }
-    func photo(_ id: Int) -> Shot {
-        let g = moment.group(for: id)
-        return Shot(asset: moment.asset(g), index: id - moment.offset(g))
+    private struct ResultPhoto: Identifiable {
+        let id: Int // Same flattened position used by the selection set.
+        let photo: Photo
+        let indexInGroup: Int
+
+        var thumbnail: Shot { Shot(asset: sampleAsset(for: photo.id), index: indexInGroup) }
+        var shareImage: Image { Image(assetName(sampleAsset(for: photo.id), indexInGroup)) }
     }
-    var remaining: [Int] { (0..<moment.total).filter { !selected.contains($0) } }
-    var result: some View {
-        List {
+
+    func result(_ item: Moment) -> some View {
+        var picked: [ResultPhoto] = []
+        var remaining: [ResultPhoto] = []
+        var groupOffset = 0
+        for group in item.groups {
+            for (index, photo) in group.photos.enumerated() {
+                let entry = ResultPhoto(id: groupOffset + index, photo: photo, indexInGroup: index)
+                if selected.contains(entry.id) {
+                    picked.append(entry)
+                } else {
+                    remaining.append(entry)
+                }
+            }
+            groupOffset += group.photos.count
+        }
+        return List {
             VStack(alignment: .leading) {
-                Text("已挑出 \(selected.count) 张").font(.largeTitle.bold())
-                Text("\(moment.date) · \(moment.title)").foregroundStyle(.secondary)
+                Text("已挑出 \(picked.count) 张").font(.largeTitle.bold())
+                Text("\(dateLabel(for: item, referenceDate: referenceDate, calendar: calendar)) · \(item.title)").foregroundStyle(.secondary)
             }.listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16)).listRowSeparator(.hidden)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 4) {
-                    ForEach(selected.sorted(), id: \.self) { id in
-                        photo(id).containerRelativeFrame(.horizontal, count: 2, spacing: 4).clipShape(.rect(cornerRadius: 14))
+                    ForEach(picked) { entry in
+                        entry.thumbnail.containerRelativeFrame(.horizontal, count: 2, spacing: 4).clipShape(.rect(cornerRadius: 14))
                     }
                 }
             }.frame(height: 205).listRowSeparator(.hidden)
             HStack {
-                ShareLink(items: selected.sorted().map { Image(assetName(photo($0).asset, photo($0).index)) }, preview: { SharePreview("挑出的照片", image: $0) }) {
+                ShareLink(items: picked.map(\.shareImage), preview: { SharePreview("挑出的照片", image: $0) }) {
                     Label("分享", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity,minHeight: 44)
                 }.buttonStyle(.glass)
                 Button { notice = "已模拟存入相簿。" } label: {
                     Label("存入相簿", systemImage: "rectangle.stack").frame(maxWidth: .infinity,minHeight: 44)
                 }.buttonStyle(.glass)
-            }.disabled(selected.isEmpty).listRowSeparator(.hidden)
+            }.disabled(picked.isEmpty).listRowSeparator(.hidden)
             HStack {
                 Text("剩下的 \(remaining.count) 张").font(.title2.bold())
                 Spacer()
@@ -384,6 +376,18 @@ struct Flow: View {
         }.listStyle(.plain).navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
                 Button { path.removeAll() } label: { Text("完成").frame(maxWidth: .infinity,minHeight: 44) }.buttonStyle(.glassProminent).padding(.horizontal)
+            }
+            .sheet(isPresented: $remainingSheet) {
+                NavigationStack {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92))]) {
+                            ForEach(remaining) { entry in
+                                entry.thumbnail.aspectRatio(1, contentMode: .fit).accessibilityLabel("照片 \(entry.id + 1)")
+                            }
+                        }.padding()
+                    }.navigationTitle("剩下的 \(remaining.count) 张")
+                        .toolbar { Button("完成") { remainingSheet = false } }
+                }
             }
     }
 }

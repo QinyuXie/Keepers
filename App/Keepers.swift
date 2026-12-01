@@ -1,7 +1,7 @@
 import SwiftUI
 import KeepersCore
 
-enum Moment: Int, CaseIterable {
+enum MomentRoute: Int {
     case today, lunch, tokyo
     var title: String { ["健身后和日落", "午饭", "东京旅行"][rawValue] }
     var date: String { ["今天", "昨天", "11月3日–9日"][rawValue] }
@@ -76,7 +76,7 @@ struct Shot: View {
 
 enum Page: Hashable { case picking, result }
 struct Flow: View {
-    @State private var moment = Moment.today
+    @State private var moment = MomentRoute.today
     @State private var path: [Page]
     @State private var group = 0
     @State private var current = 2
@@ -90,7 +90,7 @@ struct Flow: View {
     private let momentSource: any MomentSource
     private let referenceDate: Date
     private let calendar: Calendar
-    @State private var recentMoments: [KeepersCore.Moment] = []
+    @State private var recentMoments: [Moment] = []
 
     init(momentSource: any MomentSource, referenceDate: Date, calendar: Calendar) {
         self.momentSource = momentSource
@@ -122,7 +122,7 @@ struct Flow: View {
             }
         }
     }
-    func open(_ item: Moment) {
+    func open(_ item: MomentRoute) {
         moment = item
         group = item.start
         selected = Set(item.counts.indices.map { item.offset($0) + 2 })
@@ -133,14 +133,14 @@ struct Flow: View {
         path = [.picking]
     }
     @ViewBuilder
-    func card(route: Moment, id: String, featured: Bool = false) -> some View {
+    func card(route: MomentRoute, id: String, featured: Bool = false) -> some View {
         if let item = recentMoments.first(where: { $0.id.rawValue == id }) {
             momentCard(item, route: route, featured: featured)
                 .accessibilityIdentifier("moment-" + id)
         }
     }
 
-    func momentCard(_ item: KeepersCore.Moment, route: Moment, featured: Bool) -> some View {
+    func momentCard(_ item: Moment, route: MomentRoute, featured: Bool) -> some View {
         let pending = item.groups.filter { $0.photos.count > 1 }.count
         let pickedGroups = 12 // 东京的已挑组数是临时值，等待挑片进度模型。
         return Button { open(route) } label: {

@@ -33,3 +33,8 @@ func rejectsLongitudeOutsideRange(_ longitude: Double) {
     #expect(photo("a") == photo("a"))
     #expect(photo("a") != photo("b"))
 }
+
+@Test func coordinateRejectsNaN() {
+    #expect(Coordinate(latitude: .nan, longitude: 0) == nil)
+    #expect(Coordinate(latitude: 0, longitude: .nan) == nil)
+}

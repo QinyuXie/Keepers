@@ -5,7 +5,10 @@ final class PageScreenshots: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         func launch(_ page: String) {
-            app.launchArguments = ["-" + page, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+            app.launchArguments = [
+                "-" + page, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                "-referenceDate", "2026-12-01T17:00:00Z", "-timeZone", "UTC"
+            ]
             app.launch()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
         }
@@ -19,6 +22,7 @@ final class PageScreenshots: XCTestCase {
             add(attachment)
         }
         launch("home")
+        XCTAssertTrue(app.buttons["moment-tokyo"].waitForExistence(timeout: 30))
         capture("home", when: app.searchFields.firstMatch)
         launch("picking")
         capture("picking", when: app.buttons["下一组 ›"])

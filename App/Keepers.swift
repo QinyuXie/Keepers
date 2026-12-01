@@ -13,7 +13,6 @@ enum MomentRoute: Int {
         }
     }
     var total: Int { counts.reduce(0,+) }
-    var start: Int { self == .tokyo ? 12 : 0 }
     func asset(_ group: Int) -> String {
         switch self {
         case .today: group == 0 ? "gym" : "sunset"
@@ -25,6 +24,11 @@ enum MomentRoute: Int {
     func group(for id: Int) -> Int {
         counts.indices.first { id < offset($0 + 1) } ?? 0
     }
+}
+
+// 仅适用于示例数据：照片 ID 的场景前缀对应同名的 Assets 图片。
+private func sampleAsset(for id: PhotoID) -> String {
+    String(id.rawValue.prefix { $0 != "-" })
 }
 
 func assetName(_ scene: String, _ index: Int) -> String {
@@ -74,10 +78,10 @@ struct Shot: View {
     }
 }
 
-enum Page: Hashable { case picking, result }
+enum Page: Hashable { case picking(Moment), result }
 struct Flow: View {
     @State private var moment = MomentRoute.today
-    @State private var path: [Page]
+    @State private var path: [Page] = []
     @State private var group = 0
     @State private var current = 2
     @State private var selected: Set<Int> = [2, 10]
@@ -96,14 +100,21 @@ struct Flow: View {
         self.momentSource = momentSource
         self.referenceDate = referenceDate
         self.calendar = calendar
-        let args = ProcessInfo.processInfo.arguments
-        _path = State(initialValue: args.contains("-result") ? [.picking, .result] : args.contains("-picking") ? [.picking] : [])
     }
     var body: some View {
         NavigationStack(path: $path) {
             home.navigationDestination(for: Page.self) { page in
-                switch page { case .picking: picking
+                switch page { case .picking(let item): picking(item)
                 case .result: result }
+            }
+        }
+        .task {
+            guard recentMoments.isEmpty, let loaded = try? await momentSource.recentMoments() else { return }
+            recentMoments = loaded
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-picking") || args.contains("-result"),
+               let item = loaded.first(where: { $0.id.rawValue == "workout-sunset" }) {
+                open(item, route: .today, showResult: args.contains("-result"))
             }
         }
         .alert("演示模式", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
@@ -122,15 +133,21 @@ struct Flow: View {
             }
         }
     }
-    func open(_ item: MomentRoute) {
-        moment = item
-        group = item.start
-        selected = Set(item.counts.indices.map { item.offset($0) + 2 })
-        current = 2
+    func open(_ item: Moment, route: MomentRoute, showResult: Bool = false) {
+        moment = route
+        group = item.id.rawValue == "tokyo" ? min(12, item.groupCount - 1) : 0
+        var offset = 0
+        var picks = Set<Int>()
+        for photoGroup in item.groups {
+            picks.insert(offset + min(2, photoGroup.photos.count - 1))
+            offset += photoGroup.photos.count
+        }
+        selected = picks
+        current = min(2, item.groups[group].photos.count - 1)
         choice = 0
         album = "归档"
         expanded = true
-        path = [.picking]
+        path = showResult ? [.picking(item), .result] : [.picking(item)]
     }
     @ViewBuilder
     func card(route: MomentRoute, id: String, featured: Bool = false) -> some View {
@@ -143,7 +160,7 @@ struct Flow: View {
     func momentCard(_ item: Moment, route: MomentRoute, featured: Bool) -> some View {
         let pending = item.groups.filter { $0.photos.count > 1 }.count
         let pickedGroups = 12 // 东京的已挑组数是临时值，等待挑片进度模型。
-        return Button { open(route) } label: {
+        return Button { open(item, route: route) } label: {
             ZStack(alignment: .bottomLeading) {
                 GeometryReader { box in
                     HStack(spacing: 2) {
@@ -207,10 +224,6 @@ struct Flow: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }.padding(.horizontal)
-        }.task {
-            if recentMoments.isEmpty, let loaded = try? await momentSource.recentMoments() {
-                recentMoments = loaded
-            }
         }.navigationTitle("最近")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $search, prompt: "搜索照片里的文字")
@@ -222,9 +235,7 @@ struct Flow: View {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
         }
     }
-    var asset: String { moment.asset(group) }
-    var activeID: Int { moment.offset(group) + current }
-    func assessment(_ index: Int) -> String {
+    func assessment(_ index: Int, asset: String) -> String {
         switch index {
         case 2: return "AI 推荐"
         case 1: return "轻微模糊"
@@ -232,22 +243,28 @@ struct Flow: View {
         default: return ["构图偏紧", "曝光不足", "主体偏离中心"][index % 3]
         }
     }
-    var recommendation: String {
+    func recommendation(for asset: String) -> String {
         switch asset {
         case "gym": "表情自然，最清晰"
         case "sunset": "远岸清晰，水平端正"
         default: "细节清晰，构图完整"
         }
     }
-    var picking: some View {
-        ViewThatFits(in: .vertical) {
-            pickingContent
-            ScrollView { pickingContent }
+    func picking(_ item: Moment) -> some View {
+        let photos = item.groups[group].photos
+        let offset = item.groups.prefix(group).reduce(0) { $0 + $1.photos.count }
+        let activeID = offset + current
+        let lastGroup = group == item.groupCount - 1
+        let scene = sampleAsset(for: photos[0].id)
+        let title = scene == "gym" ? "健身后" : scene == "sunset" ? "日落" : item.title
+        return ViewThatFits(in: .vertical) {
+            pickingContent(photos: photos, offset: offset)
+            ScrollView { pickingContent(photos: photos, offset: offset) }
         }.navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) {
             VStack {
-                Text(moment == .today ? (group == 0 ? "健身后" : "日落") : moment.title).font(.headline)
-                Text("第 \(group+1) / \(moment.counts.count) 组 · 共 \(moment.counts[group]) 张").font(.footnote)
+                Text(title).font(.headline)
+                Text("第 \(group+1) / \(item.groupCount) 组 · 共 \(photos.count) 张").font(.footnote)
             }
         } }
         .safeAreaInset(edge: .bottom) {
@@ -256,35 +273,40 @@ struct Flow: View {
                     Label(selected.contains(activeID) ? "已选中" : "选中", systemImage: selected.contains(activeID) ? "checkmark.circle" : "circle").frame(maxWidth: .infinity,minHeight: 44)
                 }.buttonStyle(.glass)
                 Button {
-                    if group + 1 == moment.counts.count { path.append(.result) }
-                    else { group += 1; current = 2; expanded = true }
-                } label: { Text(group + 1 == moment.counts.count ? "查看结果 ›" : "下一组 ›").frame(maxWidth: .infinity,minHeight: 44) }.buttonStyle(.glassProminent)
+                    if lastGroup { path.append(.result) }
+                    else {
+                        group += 1
+                        current = min(2, item.groups[group].photos.count - 1)
+                        expanded = true
+                    }
+                } label: { Text(lastGroup ? "查看结果 ›" : "下一组 ›").frame(maxWidth: .infinity,minHeight: 44) }.buttonStyle(.glassProminent)
             }.padding(.horizontal)
         }
     }
-    var pickingContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    func pickingContent(photos: [Photo], offset: Int) -> some View {
+        let asset = sampleAsset(for: photos[current].id)
+        return VStack(alignment: .leading, spacing: 10) {
             Color.clear.frame(minHeight: 100, idealHeight: 100, maxHeight: .infinity)
                 .overlay {
                     Image(assetName(asset, current)).resizable().scaledToFit()
                         .blur(radius: current == 1 ? 2 : 0)
                 }
-            Label(current == 2 ? "AI 推荐 · " + recommendation : assessment(current), systemImage: current == 2 ? "sparkles" : "exclamationmark.circle").font(.footnote)
+            Label(current == 2 ? "AI 推荐 · " + recommendation(for: asset) : assessment(current, asset: asset), systemImage: current == 2 ? "sparkles" : "exclamationmark.circle").font(.footnote)
             DisclosureGroup(isExpanded: $expanded) {
                 HStack(alignment: .top) {
-                    ForEach(1...3, id: \.self) { i in
+                    ForEach(photos.indices.dropFirst().prefix(3), id: \.self) { i in
                         Button { current = i } label: {
                             VStack {
                                 Color.clear.aspectRatio(1.15, contentMode: .fit)
                                     .overlay {
                                         GeometryReader { box in
-                                            Image(assetName(asset, i)).resizable().scaledToFill()
+                                            Image(assetName(sampleAsset(for: photos[i].id), i)).resizable().scaledToFill()
                                                 .frame(width: box.size.width, height: box.size.height, alignment: .top)
                                                 .scaleEffect(asset == "gym" ? 2.15 : 1.55, anchor: asset == "gym" ? UnitPoint(x: 0.48, y: 0.06) : .center)
                                                 .blur(radius: i == 1 ? 1 : 0)
                                         }
                                     }.clipShape(.rect(cornerRadius: 8))
-                                Text(assessment(i)).font(.caption)
+                                Text(assessment(i, asset: sampleAsset(for: photos[i].id))).font(.caption)
                             }
                         }.buttonStyle(.plain)
                     }
@@ -292,17 +314,17 @@ struct Flow: View {
             } label: { Text(asset == "gym" ? "脸部对比" : "细节对比").font(.headline).frame(minHeight: 44) }
             ScrollView(.horizontal) {
                 HStack {
-                    ForEach(0..<moment.counts[group], id: \.self) { i in
+                    ForEach(photos.indices, id: \.self) { i in
                         Button { current = i } label: {
-                            Shot(asset: asset, index: i).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 7))
+                            Shot(asset: sampleAsset(for: photos[i].id), index: i).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 7))
                                 .overlay(alignment: .topLeading) { if i == 2 { Image(systemName: "sparkles").background(.black.opacity(0.6)) } }
-                                .overlay(alignment: .bottomTrailing) { if selected.contains(moment.offset(group) + i) { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,.blue) } }
+                                .overlay(alignment: .bottomTrailing) { if selected.contains(offset + i) { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,.blue) } }
                                 .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(current == i ? Color.blue : .clear, lineWidth: 2) }
                         }.buttonStyle(.plain).accessibilityLabel("照片 \(i+1)")
                     }
                 }
             }.fixedSize(horizontal: false, vertical: true).id(group)
-            Text("本组已选 \((0..<moment.counts[group]).filter { selected.contains(moment.offset(group) + $0) }.count) 张").font(.footnote).frame(maxWidth: .infinity)
+            Text("本组已选 \(photos.indices.filter { selected.contains(offset + $0) }.count) 张").font(.footnote).frame(maxWidth: .infinity)
         }.padding(.horizontal)
     }
     func photo(_ id: Int) -> Shot {

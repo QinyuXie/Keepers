@@ -1,4 +1,5 @@
 import SwiftUI
+import KeepersCore
 
 enum Moment: Int, CaseIterable {
     case today, lunch, tokyo
@@ -49,7 +50,28 @@ struct Shot: View {
 }
 
 @main struct KeepersApp: App {
-    var body: some Scene { WindowGroup { Flow().preferredColorScheme(.dark).tint(.blue) } }
+    private let referenceDate: Date
+    private let calendar: Calendar
+    private let momentSource: any MomentSource
+
+    init() {
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        let date = (arguments["referenceDate"] as? String).flatMap { try? Date.ISO8601FormatStyle().parse($0) } ?? Date()
+        var calendar = Calendar.current
+        if let identifier = arguments["timeZone"] as? String, let zone = TimeZone(identifier: identifier) {
+            calendar.timeZone = zone
+        }
+        self.referenceDate = date
+        self.calendar = calendar
+        self.momentSource = SampleMomentSource(referenceDate: date, calendar: calendar)
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            Flow(momentSource: momentSource, referenceDate: referenceDate, calendar: calendar)
+                .preferredColorScheme(.dark).tint(.blue)
+        }
+    }
 }
 
 enum Page: Hashable { case picking, result }
@@ -65,7 +87,15 @@ struct Flow: View {
     @State private var notice: String?
     @State private var remainingSheet = false
     @State private var search = ""
-    init() {
+    private let momentSource: any MomentSource
+    private let referenceDate: Date
+    private let calendar: Calendar
+    @State private var recentMoments: [KeepersCore.Moment] = []
+
+    init(momentSource: any MomentSource, referenceDate: Date, calendar: Calendar) {
+        self.momentSource = momentSource
+        self.referenceDate = referenceDate
+        self.calendar = calendar
         let args = ProcessInfo.processInfo.arguments
         _path = State(initialValue: args.contains("-result") ? [.picking, .result] : args.contains("-picking") ? [.picking] : [])
     }
@@ -102,24 +132,34 @@ struct Flow: View {
         expanded = true
         path = [.picking]
     }
-    func card(_ item: Moment, featured: Bool = false) -> some View {
-        Button { open(item) } label: {
+    @ViewBuilder
+    func card(route: Moment, id: String, featured: Bool = false) -> some View {
+        if let item = recentMoments.first(where: { $0.id.rawValue == id }) {
+            momentCard(item, route: route, featured: featured)
+                .accessibilityIdentifier("moment-" + id)
+        }
+    }
+
+    func momentCard(_ item: KeepersCore.Moment, route: Moment, featured: Bool) -> some View {
+        let pending = item.groups.filter { $0.photos.count > 1 }.count
+        let pickedGroups = 12 // 东京的已挑组数是临时值，等待挑片进度模型。
+        return Button { open(route) } label: {
             ZStack(alignment: .bottomLeading) {
                 GeometryReader { box in
                     HStack(spacing: 2) {
-                        Shot(asset: item.asset(0))
+                        Shot(asset: route.asset(0))
                         if featured { Shot(asset: "sunset").frame(width: box.size.width * 0.38) }
                     }
                 }
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.date).font(.footnote)
+                        Text(dateLabel(for: item, referenceDate: referenceDate, calendar: calendar)).font(.footnote)
                         Text(item.title).font(featured ? .title2.bold() : .headline)
-                        if item == .tokyo {
-                            Text("842 张").font(.footnote)
-                            ProgressView(value: 12, total: 36).tint(.white)
+                        if route == .tokyo {
+                            Text("\(item.photoCount) 张").font(.footnote)
+                            ProgressView(value: Double(pickedGroups), total: Double(item.groupCount)).tint(.white)
                         }
-                        Text(item == .tokyo ? "已挑 12 / 36 组" : "\(item.total) 张 · \(item.counts.count) 组待挑").font(.footnote)
+                        Text(route == .tokyo ? "已挑 \(pickedGroups) / \(item.groupCount) 组" : "\(item.photoCount) 张 · \(pending) 组待挑").font(.footnote)
                     }
                     if featured {
                         Spacer()
@@ -142,8 +182,11 @@ struct Flow: View {
     var home: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                card(.today, featured: true)
-                HStack { card(.lunch); card(.tokyo) }
+                card(route: .today, id: "workout-sunset", featured: true)
+                HStack {
+                    card(route: .lunch, id: "lunch")
+                    card(route: .tokyo, id: "tokyo")
+                }
                 Text("其他照片").font(.title2.bold()).padding(.top, 6)
                 HStack {
                     ForEach(0..<4) { i in
@@ -164,6 +207,10 @@ struct Flow: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }.padding(.horizontal)
+        }.task {
+            if recentMoments.isEmpty, let loaded = try? await momentSource.recentMoments() {
+                recentMoments = loaded
+            }
         }.navigationTitle("最近")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $search, prompt: "搜索照片里的文字")

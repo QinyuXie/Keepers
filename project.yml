@@ -2,11 +2,16 @@ name: Keepers
 options:
   deploymentTarget:
     iOS: "26.0"
+packages:
+  KeepersCore:
+    path: Packages/KeepersCore
 targets:
   Keepers:
     type: application
     platform: iOS
     sources: [App]
+    dependencies:
+      - package: KeepersCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qinyuxie.keepers
